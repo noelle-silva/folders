@@ -5,6 +5,11 @@ import http from 'node:http'
 import path from 'node:path'
 import process from 'node:process'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+// 适配器与仓库内既有打包模块同处一棵工作树：一律按适配器自身位置动态解析，
+// 保证无论 eucli-cf exec 以哪个工作目录注入，都复用本仓同一份实现。
+const adapterDir = path.dirname(fileURLToPath(import.meta.url))
 
 const SUFFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
@@ -525,10 +530,7 @@ async function ensureNodeModulesCached(worktree, depsStore, depsDir, env) {
   await fsp.writeFile(stampPath, `${lockHash}\n`, 'utf8')
 }
 
-async function cmdDeps() {
-  const worktree = requireEnv('EUCLI_CF_WORKTREE')
-  const depsDir = requireEnv('EUCLI_CF_DEPS_DIR')
-  const depsStore = requireEnv('EUCLI_CF_DEPS_STORE')
+async function ensureDepsDirs(depsDir, depsStore) {
   for (const dir of [
     depsDir,
     path.join(depsStore, 'npm'),
@@ -539,6 +541,13 @@ async function cmdDeps() {
   ]) {
     await fsp.mkdir(dir, { recursive: true })
   }
+}
+
+async function cmdDeps() {
+  const worktree = requireEnv('EUCLI_CF_WORKTREE')
+  const depsDir = requireEnv('EUCLI_CF_DEPS_DIR')
+  const depsStore = requireEnv('EUCLI_CF_DEPS_STORE')
+  await ensureDepsDirs(depsDir, depsStore)
 
   const env = toolchainEnv(depsStore)
   await ensureNodeModulesCached(worktree, depsStore, depsDir, env)
@@ -658,6 +667,110 @@ async function cmdBuild() {
   } finally {
     await cleanupWorktreeIntermediates(worktree)
     restoreIdenticalLineEndings(lineSnap)
+  }
+}
+
+async function loadV5PackagingModules() {
+  const importRepoModule = rel => import(pathToFileURL(path.join(adapterDir, '..', '..', rel)).href)
+  const [packaging, artifactValidation, protocolTool] = await Promise.all([
+    importRepoModule(path.join('scripts', 'lib', 'v5-app-packaging.mjs')),
+    importRepoModule(path.join('scripts', 'lib', 'v5-app-artifact-validation.mjs')),
+    importRepoModule(path.join('.fast-window-dev-protocol', 'fast-window-dev-tool.mjs')),
+  ])
+  return {
+    loadAppConfig: packaging.loadAppConfig,
+    loadV5AppVersion: packaging.loadV5AppVersion,
+    validateV5AppWindowsExecutableMetadata: artifactValidation.validateV5AppWindowsExecutableMetadata,
+    packZipDirectory: protocolTool.packZipDirectory,
+  }
+}
+
+// 正式发布打包：严格按 Release 档位编译，产物、装配区与原始 ZIP 全部落在
+// 当前分支自己的 EUCLI_CF_BUILD_DIR 内，与 verify 快速档位彻底隔离。
+async function cmdPackage() {
+  const worktree = requireEnv('EUCLI_CF_WORKTREE')
+  const buildDir = requireEnv('EUCLI_CF_BUILD_DIR')
+  const depsDir = requireEnv('EUCLI_CF_DEPS_DIR')
+  const depsStore = requireEnv('EUCLI_CF_DEPS_STORE')
+
+  await ensureDepsDirs(depsDir, depsStore)
+  await ensureNodeModulesCached(worktree, depsStore, depsDir, toolchainEnv(depsStore))
+
+  const releaseCargoTargetDir = path.join(buildDir, 'release-cargo-target')
+  const releaseStageDir = path.join(buildDir, 'release-stage')
+  const releasePackageDir = path.join(releaseStageDir, 'package')
+  const releaseOutDir = path.join(buildDir, 'release-out')
+  const releaseEnv = toolchainEnv(depsStore, releaseCargoTargetDir, { fastVerify: false })
+  const lineSnap = snapshotLineEndingFiles(worktree)
+
+  try {
+    await spawnCmd('npm', ['run', 'build:ui'], { cwd: worktree, env: releaseEnv })
+    await spawnCmd('cargo', ['build', '--release', '--manifest-path', path.join('src-tauri', 'Cargo.toml')], {
+      cwd: worktree,
+      env: releaseEnv,
+    })
+
+    const { loadAppConfig, loadV5AppVersion, validateV5AppWindowsExecutableMetadata, packZipDirectory } =
+      await loadV5PackagingModules()
+    const config = await loadAppConfig()
+    const version = await loadV5AppVersion(config)
+
+    await fsp.rm(releasePackageDir, { recursive: true, force: true })
+    await fsp.mkdir(releasePackageDir, { recursive: true })
+    await fsp.rm(releaseOutDir, { recursive: true, force: true })
+    await fsp.mkdir(releaseOutDir, { recursive: true })
+
+    for (const fileMap of config.profiles.release.files) {
+      const src = resolveMappedSource(worktree, releaseCargoTargetDir, fileMap.from)
+      await copyEntry(src, path.join(releasePackageDir, fileMap.to))
+    }
+
+    const runtimeManifest = {
+      type: config.type,
+      id: config.id,
+      name: config.name,
+      description: config.description,
+      version,
+      package: {
+        windowsExecutable: config.executable,
+        icon: config.icon,
+      },
+      commands: config.commands || [],
+    }
+    await fsp.writeFile(
+      path.join(releasePackageDir, 'fw-app.json'),
+      `${JSON.stringify(runtimeManifest, null, 2)}\n`,
+      'utf8',
+    )
+    await validateV5AppWindowsExecutableMetadata(config, 'release', path.join(releasePackageDir, config.executable))
+
+    const zipName = `${config.id}-${version}-windows.zip`
+    const zipPath = path.join(releaseOutDir, zipName)
+    await fsp.rm(zipPath, { force: true })
+    packZipDirectory(releasePackageDir, zipPath)
+
+    return {
+      appId: config.id,
+      version,
+      zipName,
+      zipPath,
+      sha256: sha256File(zipPath),
+      sizeBytes: fs.statSync(zipPath).size,
+      stageDir: releaseStageDir,
+    }
+  } finally {
+    await cleanupWorktreeIntermediates(worktree)
+    restoreIdenticalLineEndings(lineSnap)
+  }
+}
+
+// package 面向 eucli-run 的产物契约：stdout 只写一行紧凑 JSON，失败只写 stderr。
+async function runPackageCli() {
+  try {
+    process.stdout.write(`${JSON.stringify(await cmdPackage())}\n`)
+  } catch (err) {
+    process.stderr.write(`[cf-adapter] package 失败: ${String(err?.message || err)}\n`)
+    process.exitCode = 1
   }
 }
 
@@ -976,6 +1089,9 @@ async function main() {
     case 'test':
       await cmdTest()
       ok()
+      break
+    case 'package':
+      await runPackageCli()
       break
     default:
       fail(`未知适配器子命令: ${sub || '(空)'}`)
