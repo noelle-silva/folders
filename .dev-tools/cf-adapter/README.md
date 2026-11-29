@@ -24,7 +24,7 @@ node .dev-tools/cf-adapter/index.mjs package
 1. 复用共享依赖：创建 `EUCLI_CF_DEPS_DIR` 与 `EUCLI_CF_DEPS_STORE` 必要子目录，按锁文件缓存挂载 `node_modules`；
 2. 在当前分支自己的 `EUCLI_CF_BUILD_DIR` 内构建：`release-cargo-target/`（Cargo 目标目录）、`release-stage/package/`（装配区）、`release-out/`（原始 ZIP）；
 3. 顺序执行 `npm run build:ui` 与 `cargo build --release --manifest-path src-tauri/Cargo.toml`，不设置任何 `CARGO_PROFILE_RELEASE_*` 降级变量，保留 `CARGO_HOME`、npm、Go 与空间级 sccache、rust-lld 共享缓存；
-4. 复用本仓 `scripts/lib/v5-app-packaging.mjs` 的配置与版本加载、`scripts/lib/v5-app-artifact-validation.mjs` 的 exe 元数据校验与 `.fast-window-dev-protocol/fast-window-dev-tool.mjs` 的 ZIP 打包；
+4. 复用本仓 `scripts/lib/v5-app-packaging.mjs` 的配置与版本加载、`scripts/lib/v5-app-artifact-validation.mjs` 的 exe 元数据校验与 `scripts/lib/v5-app-zip.mjs` 的 ZIP 打包；
 5. 按 `fw-app.build.json` 的 `profiles.release.files` 装配并写出运行时 `fw-app.json`，产出 `folders-<version>-windows.zip`；
 6. `finally` 中清理工作树中间产物并还原行尾，工作树不留 `dist/`、`dist-app/`、`.tmp/`、`src-tauri/binaries/`、`src-tauri/target/`。
 

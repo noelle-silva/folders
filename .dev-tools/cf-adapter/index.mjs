@@ -45,7 +45,7 @@ function readJsonSync(filePath) {
 }
 
 function loadAppMeta(worktree) {
-  const fwApp = readJsonSync(path.join(worktree, '.fast-window-dev-protocol', 'fw-app.json'))
+  const fwApp = readJsonSync(path.join(worktree, 'fw-app.json'))
   const buildCfg = readJsonSync(path.join(worktree, 'fw-app.build.json'))
   const pkg = readJsonSync(path.join(worktree, 'package.json'))
   const tauriConf = readJsonSync(path.join(worktree, 'src-tauri', 'tauri.conf.json'))
@@ -657,7 +657,7 @@ async function cmdBuild() {
       const dst = path.join(packageDir, fileMap.to)
       await copyEntry(src, dst)
     }
-    const manifestSrc = path.join(worktree, '.fast-window-dev-protocol', 'fw-app.json')
+    const manifestSrc = path.join(worktree, 'fw-app.json')
     await fsp.copyFile(manifestSrc, path.join(packageDir, 'fw-app.json'))
 
     return {
@@ -672,16 +672,16 @@ async function cmdBuild() {
 
 async function loadV5PackagingModules() {
   const importRepoModule = rel => import(pathToFileURL(path.join(adapterDir, '..', '..', rel)).href)
-  const [packaging, artifactValidation, protocolTool] = await Promise.all([
+  const [packaging, artifactValidation, appZip] = await Promise.all([
     importRepoModule(path.join('scripts', 'lib', 'v5-app-packaging.mjs')),
     importRepoModule(path.join('scripts', 'lib', 'v5-app-artifact-validation.mjs')),
-    importRepoModule(path.join('.fast-window-dev-protocol', 'fast-window-dev-tool.mjs')),
+    importRepoModule(path.join('scripts', 'lib', 'v5-app-zip.mjs')),
   ])
   return {
     loadAppConfig: packaging.loadAppConfig,
     loadV5AppVersion: packaging.loadV5AppVersion,
     validateV5AppWindowsExecutableMetadata: artifactValidation.validateV5AppWindowsExecutableMetadata,
-    packZipDirectory: protocolTool.packZipDirectory,
+    packZipDirectory: appZip.packZipDirectory,
   }
 }
 
