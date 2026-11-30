@@ -221,6 +221,53 @@ function detectOwnCratePrefixes(worktree) {
   return [...prefixes]
 }
 
+// tauri-build 在 Windows 上会把 OUT_DIR 的 subst 盘符 canonicalize 成真实物理路径，并写入
+// fingerprint/build 清单与 deps 的 .d 文件。共享种子跨分支复用时，这些条目会让 Cargo 去读
+// 已退役分支的路径而报 os error 3；因此只裁剪 tauri 与本应用 crate 的路径敏感条目，
+// 其余第三方 crate 产物原样保留以维持复用加速效果。
+async function prunePathSensitiveTauriSeedEntries(targetDir, ownPrefixes) {
+  const dirPrefixes = ['tauri', ...ownPrefixes].map(p => p.toLowerCase())
+  const isOwnDirName = name => {
+    const lower = name.toLowerCase()
+    return dirPrefixes.some(p => lower.startsWith(`${p}-`))
+  }
+  const filePrefixes = ownPrefixes.map(p => p.toLowerCase())
+  const isOwnDepFileName = name => {
+    const lower = name.toLowerCase()
+    return lower.endsWith('.d') && filePrefixes.some(p => lower.startsWith(p))
+  }
+
+  const readEntries = async dir => {
+    try {
+      return await fsp.readdir(dir, { withFileTypes: true })
+    } catch (err) {
+      if (err.code === 'ENOENT') return []
+      throw err
+    }
+  }
+
+  const pruneSubdirs = async subDir => {
+    const dir = path.join(targetDir, 'release', subDir)
+    const entries = await readEntries(dir)
+    await Promise.all(
+      entries
+        .filter(entry => entry.isDirectory() && isOwnDirName(entry.name))
+        .map(entry => fsp.rm(path.join(dir, entry.name), { recursive: true, force: true })),
+    )
+  }
+
+  await pruneSubdirs('.fingerprint')
+  await pruneSubdirs('build')
+
+  const depsDir = path.join(targetDir, 'release', 'deps')
+  const depEntries = await readEntries(depsDir)
+  await Promise.all(
+    depEntries
+      .filter(entry => entry.isFile() && isOwnDepFileName(entry.name))
+      .map(entry => fsp.rm(path.join(depsDir, entry.name), { force: true })),
+  )
+}
+
 async function cloneCargoTargetHardlink(srcRoot, dstRoot, ownPrefixes) {
   await fsp.rm(dstRoot, { recursive: true, force: true })
   await fsp.mkdir(dstRoot, { recursive: true })
@@ -359,10 +406,11 @@ async function maybeCloneVerifySeed(worktree, depsStore, cargoTargetDir, lockFp)
   process.stderr.write('[cf-adapter] 命中仓内 Rust 基线底稿，硬链接克隆至当前分支构建区\n')
   const ownPrefixes = detectOwnCratePrefixes(worktree)
   await cloneCargoTargetHardlink(seedDir, cargoTargetDir, ownPrefixes)
+  await prunePathSensitiveTauriSeedEntries(cargoTargetDir, ownPrefixes)
   return { seeded: true, alreadyPopulated: false }
 }
 
-async function maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp) {
+async function maybeSnapshotVerifySeed(worktree, depsStore, cargoTargetDir, lockFp) {
   const seedDir = path.join(depsStore, 'seed-target-verify')
   const metaPath = path.join(depsStore, 'seed-target-verify.meta.json')
   const meta = readSeedMeta(depsStore)
@@ -373,6 +421,8 @@ async function maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp) {
   try {
     process.stderr.write('[cf-adapter] 写入仓内 Rust 基线底稿供后续新分支秒级复用\n')
     await runRobocopy(cargoTargetDir, tmpDir, ['/MIR'])
+    const ownPrefixes = detectOwnCratePrefixes(worktree)
+    await prunePathSensitiveTauriSeedEntries(tmpDir, ownPrefixes)
     const oldDir = path.join(depsStore, `seed-target-verify.old.${process.pid}.${Date.now()}`)
     if (fs.existsSync(seedDir)) {
       await fsp.rename(seedDir, oldDir).catch(() => fsp.rm(seedDir, { recursive: true, force: true }))
@@ -645,7 +695,7 @@ async function cmdBuild() {
             cwd: mount.appDir,
             env: cargoEnv,
           }).catch(() => {})
-          await maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp)
+          await maybeSnapshotVerifySeed(worktree, depsStore, cargoTargetDir, lockFp)
         }
       }
     })
