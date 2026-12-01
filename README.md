@@ -54,6 +54,10 @@
 
 这些迁移会把旧版单工作区数据转换为当前 `folder`、`url`、`file` 三个分类工作区：旧收藏保留在 `folder` 分类，`url` 和 `file` 分类初始化为空工作区。
 
+## 多开
+
+同一台机器同时跑多份互不干扰，见 [launch/README.md](launch/README.md)。开发启动用 `npm run tauri:dev`，前端开发服务器端口按启动配置对齐。
+
 ## 构建验证
 
 ```powershell
