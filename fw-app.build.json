@@ -16,7 +16,7 @@
           "to": "folders.exe"
         },
         {
-          "from": "src-tauri/target/release/folders-backend.exe",
+          "from": "src-tauri/binaries/folders-backend-x86_64-pc-windows-msvc.exe",
           "to": "folders-backend.exe"
         },
         {
@@ -39,7 +39,7 @@
           "to": "folders.exe"
         },
         {
-          "from": "src-tauri/target/debug/folders-backend.exe",
+          "from": "src-tauri/binaries/folders-backend-x86_64-pc-windows-msvc.exe",
           "to": "folders-backend.exe"
         },
         {
