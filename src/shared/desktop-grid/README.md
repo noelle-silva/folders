@@ -1,3 +1,5 @@
+> 归属：[文档总索引](../../../docs/README.md)
+
 # Desktop Grid Module
 
 `desktop-grid` is a business-neutral icon grid module for desktop-like UIs. It provides grid-coordinate layout, Muuri-powered dragging, repulsion-based placement, container preview support, container inner grids, and a container overlay shell.
