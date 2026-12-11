@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { BackendEndpoint, DirectClient, PendingRequest, RequestOptions } from './types'
 
 const OPEN_TIMEOUT_MS = 15_000
@@ -6,6 +7,42 @@ const REQUEST_TIMEOUT_MS = 30_000
 const RECONNECT_DELAY_MS = 300
 const RESUME_GAP_MS = 45_000
 const RESUME_CHECK_INTERVAL_MS = 10_000
+const DEV_ENDPOINT_PATH = '/__folders_dev_endpoint'
+
+export type FoldersDevEndpoint = {
+  url: string
+  token: string
+  dataDir: string
+}
+
+type TauriAppWindow = ReturnType<typeof getCurrentWindow>
+
+// 浏览器开发期桥接：仅 Vite dev 且非 Tauri 运行时启用；正式构建与 Tauri 路径不受影响。
+function devBuildEnabled(): boolean {
+  return (import.meta as ImportMeta & { readonly env: { readonly DEV: boolean } }).env.DEV
+}
+
+export function isTauriRuntime(): boolean {
+  if (typeof window === 'undefined') return false
+  const internals = (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+  return typeof internals === 'object' && internals !== null
+}
+
+export function getTauriWindowSafe(): TauriAppWindow | null {
+  return isTauriRuntime() ? getCurrentWindow() : null
+}
+
+export async function readFoldersDevEndpoint(): Promise<FoldersDevEndpoint> {
+  const response = await fetch(DEV_ENDPOINT_PATH, { cache: 'no-store' })
+  if (!response.ok) throw new Error(`开发桥接端点不可用：HTTP ${response.status}`)
+  const payload = await response.json() as Partial<FoldersDevEndpoint>
+  if (!payload || typeof payload.url !== 'string' || !payload.url.startsWith('ws://127.0.0.1:')) {
+    throw new Error('开发桥接端点返回的 url 不合法')
+  }
+  if (typeof payload.token !== 'string' || !payload.token) throw new Error('开发桥接端点返回的 token 缺失')
+  if (typeof payload.dataDir !== 'string' || !payload.dataDir) throw new Error('开发桥接端点返回的 dataDir 缺失')
+  return { url: payload.url, token: payload.token, dataDir: payload.dataDir }
+}
 
 function abortError(): Error {
   return new Error('后台请求已取消')
@@ -159,8 +196,22 @@ class FoldersDirectClient implements DirectClient {
     try { await this.connectPromise } finally { this.connectPromise = null }
   }
 
+  private async resolveEndpoint(): Promise<BackendEndpoint> {
+    if (devBuildEnabled() && !isTauriRuntime()) {
+      const devEndpoint = await readFoldersDevEndpoint()
+      return {
+        mode: 'direct',
+        transport: 'local-websocket',
+        url: devEndpoint.url,
+        token: devEndpoint.token,
+        protocolVersion: 1,
+      }
+    }
+    return invoke<BackendEndpoint>('backend_endpoint')
+  }
+
   private async connect(): Promise<void> {
-    const endpoint = await invoke<BackendEndpoint>('backend_endpoint')
+    const endpoint = await this.resolveEndpoint()
     const ws = new WebSocket(endpointUrlWithToken(endpoint))
     this.ws = ws
     this.endpoint = endpoint

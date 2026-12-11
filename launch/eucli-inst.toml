@@ -1,0 +1,21 @@
+version = 1
+app = "folders"
+
+[resources]
+ports = ["web"]
+dirs = ["data", "temp", "logs", "evidence"]
+
+[env]
+FOLDERS_HARNESS_WEB_PORT = "{{port.web}}"
+FOLDERS_HARNESS_DATA_DIR = "{{dir.data}}"
+FOLDERS_HARNESS_TEMP_DIR = "{{dir.temp}}"
+FOLDERS_HARNESS_BACKEND_EXE = "{{var.backend_exe}}"
+
+[[process]]
+name = "dev-web"
+cmd = ["node", "scripts/dev-web-harness.mjs"]
+ready = { http = "http://127.0.0.1:{{port.web}}/__folders_dev_endpoint", timeout_ms = 60000 }
+
+[protect]
+paths = ["data"]
+git_clean = true
