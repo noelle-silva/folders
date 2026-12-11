@@ -10,6 +10,8 @@
 | --- | --- | --- |
 | [`verify-static-lint`](verify-static-lint/README.md) | `node .dev-tools/general-verification-tools/verify-static-lint/run.mjs` | 三语言统一静态检查：`tsc --noEmit`、`eslint .`、Go `golangci-lint`、Rust `cargo clippy -- -D warnings`；`--rust-test` 复用同一零污染保护执行 Rust 单测 |
 | [`verify-secret-scan`](verify-secret-scan/README.md) | `node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs` | 静态密钥扫描：以仓根 `.gitleaks.toml`（继承上游默认规则集）扫描工作树、暂存区与全量历史，命中内容强制脱敏 |
+| [`verify-ui-light`](verify-ui-light/README.md) | `node .dev-tools/general-verification-tools/verify-ui-light/run.mjs` | 轻量快检档：`eucli-inst` 托管真实 Go 后台与 Vite 开发服务器，无头 `playwright-cli` 完成核心交互、刷新持久化回环与截图留证 |
+| [`verify-desktop-silent`](verify-desktop-silent/README.md) | `node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs` | 完整静默实机档：租约内组装桌面副本并静默启动真实 Tauri 客户端，硬验收隐藏窗口、进程树清零、CDP 端口关闭与真机运行时 |
 
 ## `eucli-run` 封装入口
 
@@ -34,4 +36,4 @@ eucli-run run folders verify-unit
 
 封装统一使用 `ProcessStartInfo('cmd.exe')` `/d /c` 的无插值命令形态：只按动作名从 `eucli-run.json` 取值，不做 PowerShell 变量插值，失败立即透传退出码。因此任意封装都可以安全地嵌套引用其他封装；也可在仓库根直接以 `pwsh` 执行同名动作命令完成同样演练。
 
-<!-- edm-dep: eucli-run.json @ 4b0c05d4f44e -->
+<!-- edm-dep: eucli-run.json @ 3f9722062fe9 -->

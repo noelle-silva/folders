@@ -1,7 +1,6 @@
 import * as React from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import AppsRoundedIcon from '@mui/icons-material/AppsRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
@@ -46,7 +45,7 @@ import {
   alpha,
 } from '@mui/material'
 import type { SelectChangeEvent } from '@mui/material/Select'
-import { createDirectClient } from './backendClient'
+import { createDirectClient, getTauriWindowSafe, isTauriRuntime } from './backendClient'
 import { ALL_VIEW_CATEGORY_ID, categoryDefinition, orderedViewCategoryDefinitions, viewCategoryDefinition, type CategoryDefinition, type ViewCategoryDefinition } from './categoryRegistry'
 import { parseClipboardTextTarget, resolvedClipboardTargetFromPathInspection, type ClipboardPathInspection, type ResolvedClipboardTextTarget } from './clipboardTextTarget'
 import { clipboardImageDataUrlFromClipboard, clipboardImageDataUrlFromPasteEvent } from './clipboardImage'
@@ -140,7 +139,7 @@ import {
   isInteractiveTarget,
 } from './utils'
 
-const appWindow = getCurrentWindow()
+const appWindow = getTauriWindowSafe()
 const CONTAINER_HOVER_OPEN_MS = 520
 
 function reorderWallpaperDeckCategories(categories: CategoryWallpaperEntry[], categoryOrder: CollectionViewCategoryId[]): CategoryWallpaperEntry[] {
@@ -162,6 +161,15 @@ function sourceCategoryIdForItem(item: CollectionItem): CollectionCategoryId {
 
 function sourceItemIdForItem(item: CollectionItem): string {
   return item.sourceItemId || item.id
+}
+
+// 启动信息与初始命令只存在于 Tauri 宿主；浏览器开发桥接下安全降级为默认值。
+async function readLaunchContext(): Promise<[FwLaunchInfo, string | null]> {
+  if (!isTauriRuntime()) return [DEFAULT_LAUNCH_INFO, null]
+  return Promise.all([
+    invoke<FwLaunchInfo>('fw_launch_info').catch(() => DEFAULT_LAUNCH_INFO),
+    invoke<string | null>('fw_initial_command').catch(() => null),
+  ])
 }
 
 type ContainerDropResolution =
@@ -335,6 +343,7 @@ export function App() {
   }, [])
 
   const refreshStatus = React.useCallback(async () => {
+    if (!isTauriRuntime()) return null
     const next = await invoke<DataDirStatus>('data_dir_status').catch(() => null)
     setStatus(next)
     return next
@@ -344,7 +353,7 @@ export function App() {
     cancelWebIconDiscovery()
     setBusy(true); setError(null); setPhase('starting'); client?.close(); setClient(null); setWallpaperDeck(null)
     try {
-      if (options?.restartBackend) await invoke('restart_backend')
+      if (options?.restartBackend && isTauriRuntime()) await invoke('restart_backend')
       const nextClient = await createDirectClient()
       const health = await nextClient.request<CollectionsHealth>('collections.health')
       if (!health.data.ok) {
@@ -363,16 +372,16 @@ export function App() {
   }, [client, refreshStatus, refreshWallpaperDeck])
 
   React.useEffect(() => {
-    if (!readyRef.current) { readyRef.current = true; void invoke('app_ready').catch(() => {}) }
+    if (!readyRef.current) {
+      readyRef.current = true
+      if (isTauriRuntime()) void invoke('app_ready').catch(() => {})
+    }
   }, [])
 
   React.useEffect(() => {
     let cancelled = false
     void (async () => {
-      const [nextLaunchInfo, initialCommand] = await Promise.all([
-        invoke<FwLaunchInfo>('fw_launch_info').catch(() => DEFAULT_LAUNCH_INFO),
-        invoke<string | null>('fw_initial_command').catch(() => null),
-      ])
+      const [nextLaunchInfo, initialCommand] = await readLaunchContext()
       if (cancelled) return
       setLaunchInfo(nextLaunchInfo); await refreshStatus()
       if (!cancelled) { await connect(); if (initialCommand) handleCommand(initialCommand) }
@@ -381,6 +390,7 @@ export function App() {
   }, [])
 
   React.useEffect(() => {
+    if (!isTauriRuntime()) return
     let unlisten: (() => void) | null = null
     let cancelled = false
     void listen<{ command?: string }>('fw-app-command', event => {
@@ -1695,7 +1705,7 @@ function TopBar(props: {
     <Paper
       square
       elevation={0}
-      onPointerDown={event => { if (event.button === 0 && !isInteractiveTarget(event.target)) void appWindow.startDragging() }}
+      onPointerDown={event => { if (event.button === 0 && !isInteractiveTarget(event.target)) void appWindow?.startDragging() }}
       sx={{
         minHeight: 56,
         px: { xs: 1.25, sm: 1.5 },
@@ -1875,9 +1885,9 @@ function AllViewSelectorDialog(props: {
 function WindowControls() {
   return (
     <Stack direction="row" spacing={0.5} data-window-control>
-      <Tooltip title="最小化"><IconButton aria-label="最小化" onClick={() => appWindow.minimize()}><HorizontalRuleRoundedIcon fontSize="small" /></IconButton></Tooltip>
-      <Tooltip title="最大化或还原"><IconButton aria-label="最大化或还原" onClick={() => appWindow.toggleMaximize()}><WindowRoundedIcon fontSize="small" /></IconButton></Tooltip>
-      <Tooltip title="隐藏到托盘"><IconButton aria-label="隐藏到托盘" onClick={() => invoke('hide_to_tray')}><CloseRoundedIcon fontSize="small" /></IconButton></Tooltip>
+      <Tooltip title="最小化"><IconButton aria-label="最小化" onClick={() => appWindow?.minimize()}><HorizontalRuleRoundedIcon fontSize="small" /></IconButton></Tooltip>
+      <Tooltip title="最大化或还原"><IconButton aria-label="最大化或还原" onClick={() => appWindow?.toggleMaximize()}><WindowRoundedIcon fontSize="small" /></IconButton></Tooltip>
+      <Tooltip title="隐藏到托盘"><IconButton aria-label="隐藏到托盘" onClick={() => { if (isTauriRuntime()) void invoke('hide_to_tray') }}><CloseRoundedIcon fontSize="small" /></IconButton></Tooltip>
     </Stack>
   )
 }
