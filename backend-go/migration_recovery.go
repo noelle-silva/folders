@@ -177,41 +177,7 @@ func copyPathToRecovery(dataDir string, src string, filesDir string) ([]string, 
 		return nil, fmt.Errorf("migration recovery does not copy symlinked path: %s", filepath.ToSlash(src))
 	}
 	if info.IsDir() {
-		copied := []string{}
-		err := filepath.WalkDir(src, func(path string, entry os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			entryInfo, err := entry.Info()
-			if err != nil {
-				return err
-			}
-			if entryInfo.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("migration recovery does not copy symlinked path: %s", filepath.ToSlash(path))
-			}
-			rel, err := safeRelPath(dataDir, path)
-			if err != nil {
-				return err
-			}
-			dst, err := safeJoinPath(filesDir, filepath.FromSlash(rel))
-			if err != nil {
-				return err
-			}
-			if entry.IsDir() {
-				if err := os.MkdirAll(dst, 0o755); err != nil {
-					return err
-				}
-				copied = append(copied, rel+"/")
-				return nil
-			}
-			if err := copyFileToRecovery(path, dst, entryInfo.Mode().Perm()); err != nil {
-				return err
-			}
-			copied = append(copied, rel)
-			return nil
-		})
-		sort.Strings(copied)
-		return copied, err
+		return copyDirectoryToRecovery(dataDir, src, filesDir)
 	}
 	rel, err := safeRelPath(dataDir, src)
 	if err != nil {
@@ -225,6 +191,48 @@ func copyPathToRecovery(dataDir string, src string, filesDir string) ([]string, 
 		return nil, err
 	}
 	return []string{rel}, nil
+}
+
+func copyDirectoryToRecovery(dataDir string, src string, filesDir string) ([]string, error) {
+	copied := []string{}
+	err := filepath.WalkDir(src, func(path string, entry os.DirEntry, walkErr error) error {
+		return copyRecoveryEntry(dataDir, filesDir, path, entry, walkErr, &copied)
+	})
+	sort.Strings(copied)
+	return copied, err
+}
+
+func copyRecoveryEntry(dataDir string, filesDir string, path string, entry os.DirEntry, walkErr error, copied *[]string) error {
+	if walkErr != nil {
+		return walkErr
+	}
+	entryInfo, err := entry.Info()
+	if err != nil {
+		return err
+	}
+	if entryInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("migration recovery does not copy symlinked path: %s", filepath.ToSlash(path))
+	}
+	rel, err := safeRelPath(dataDir, path)
+	if err != nil {
+		return err
+	}
+	dst, err := safeJoinPath(filesDir, filepath.FromSlash(rel))
+	if err != nil {
+		return err
+	}
+	if entry.IsDir() {
+		if err := os.MkdirAll(dst, 0o755); err != nil {
+			return err
+		}
+		*copied = append(*copied, rel+"/")
+		return nil
+	}
+	if err := copyFileToRecovery(path, dst, entryInfo.Mode().Perm()); err != nil {
+		return err
+	}
+	*copied = append(*copied, rel)
+	return nil
 }
 
 func copyFileToRecovery(src string, dst string, perm os.FileMode) error {

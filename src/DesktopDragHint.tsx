@@ -10,7 +10,7 @@ type Props = {
 }
 
 export function DesktopDragHint(props: Props): React.ReactNode {
-  if (props.containerExtractDrag?.mode === 'container') return <ContainerExtractDragHint drag={props.containerExtractDrag} />
+  if (props.containerExtractDrag?.mode === 'container') return <ContainerExtractDragHint />
   const drag = props.drag
   if (!drag) return null
 
@@ -32,7 +32,7 @@ export function DesktopDragHint(props: Props): React.ReactNode {
   return <DragHintShell chip="Ctrl" color={color} description={description} icon={<Icon fontSize="small" />} title={title} />
 }
 
-function ContainerExtractDragHint(props: { drag: NonNullable<ContainerExtractDragState> }) {
+function ContainerExtractDragHint() {
   return (
     <DragHintShell
       color="info"

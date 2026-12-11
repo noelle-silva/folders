@@ -17,9 +17,9 @@ import {
   type DesktopGridExternalItemDrag,
   type DesktopGridHoverTarget,
 } from './desktopDragProjection'
-import { createFolderGridMetrics, type FolderGridMetrics } from './iconLayout'
+import { createFolderGridMetrics } from './iconLayout'
 import { getFolderGridCanvasHeight, getFolderGridPixelRect, type FolderGridLayoutMap, type FolderGridLayoutSource } from './layout'
-import { useMuuriFolderGrid, type FolderGridDragEndResult, type FolderGridDragEvent } from './useMuuriFolderGrid'
+import { useMuuriFolderGrid, type FolderGridDragEndResult } from './useMuuriFolderGrid'
 
 type Props = {
   category: ViewCategoryDefinition

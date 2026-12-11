@@ -6,7 +6,7 @@ import TravelExploreRoundedIcon from '@mui/icons-material/TravelExploreRounded'
 import { Box, Button, CircularProgress, Dialog, DialogContent, Paper, Stack, TextField, Typography, alpha } from '@mui/material'
 import { DESKTOP_ICON_COLORS } from './folder-grid/desktopIconTokens'
 import { DesktopIconVisual } from './folder-grid/DesktopIconVisual'
-import { defaultDesktopIcon, defaultIconCandidate, sameDesktopIcon } from './iconAppearanceModel'
+import { defaultDesktopIcon, sameDesktopIcon } from './iconAppearanceModel'
 import type { CollectionCategoryId, CollectionContainer, ContainerFormState, DesktopIcon, IconAppearanceCandidate, IconAppearanceState, WebIconDiscoveryProgress } from './types'
 
 export function ContainerDialog(props: {

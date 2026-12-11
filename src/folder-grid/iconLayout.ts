@@ -1,6 +1,5 @@
 import type { DesktopIconLayout } from '../types'
 import {
-  FOLDER_GRID_GAP,
   FOLDER_GRID_ITEM_HEIGHT,
   FOLDER_GRID_ITEM_WIDTH,
   FOLDER_GRID_MIN_HEIGHT,
