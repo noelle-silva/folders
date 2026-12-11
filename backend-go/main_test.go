@@ -1157,7 +1157,7 @@ func TestItemGroupTransferUsesSingleOwnership(t *testing.T) {
 	if _, err := svc.addCollectionGroup("folder", collectionGroup{ID: "design", Name: "设计"}); err != nil {
 		t.Fatal(err)
 	}
-	doc := addCollectionItem(t, svc, "folder", collectionItem{ID: "one", Name: "Projects", Target: folderTarget(`E:\Projects`), GroupID: defaultGroupID, Layout: &folderGridLayout{X: 2, Y: 0}})
+	addCollectionItem(t, svc, "folder", collectionItem{ID: "one", Name: "Projects", Target: folderTarget(`E:\Projects`), GroupID: defaultGroupID, Layout: &folderGridLayout{X: 2, Y: 0}})
 	doc, err := svc.moveItemToGroup(itemGroupTransferPayload{CategoryID: "folder", ID: "one", GroupID: "work"})
 	if err != nil {
 		t.Fatal(err)
@@ -1227,19 +1227,6 @@ func readyService(t *testing.T) *service {
 		t.Fatal(err)
 	}
 	return svc
-}
-
-func assertDefaultWorkspaceView(t *testing.T, doc categoryWorkspaceView, id string) {
-	t.Helper()
-	if doc.ID != id || doc.DataVersion != dataVersion || doc.SchemaVersion != dataSchemaVersion {
-		t.Fatalf("unexpected workspace identity: %#v", doc)
-	}
-	if len(doc.Groups) != 1 || doc.Groups[0].ID != defaultGroupID || len(doc.Items) != 0 || len(doc.Containers) != 0 {
-		t.Fatalf("unexpected default workspace data: %#v", doc)
-	}
-	if doc.Desktop.IconLayout.RowGap != defaultDesktopIconGap || doc.Desktop.IconLayout.ColumnGap != defaultDesktopIconGap || doc.Desktop.IconLayout.IconScale != defaultDesktopIconScale {
-		t.Fatalf("unexpected default icon layout: %#v", doc.Desktop.IconLayout)
-	}
 }
 
 func assertCreatedContainerFromItems(t *testing.T, doc categoryWorkspaceView, sourceID string, targetID string, layoutX int) {
@@ -1412,19 +1399,6 @@ func sameStrings(left []string, right []string) bool {
 		}
 	}
 	return true
-}
-
-func assertSingleRecoveryPackage(t *testing.T, svc *service) {
-	t.Helper()
-	assertRecoveryPackageCount(t, svc, 1)
-	packageDirs := recoveryPackageDirs(t, svc)
-	packageDir := packageDirs[0]
-	if _, err := os.Stat(filepath.Join(packageDir, "plan.json")); err != nil {
-		t.Fatalf("expected recovery plan: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(packageDir, "files", dataFile)); err != nil {
-		t.Fatalf("expected data file recovery copy: %v", err)
-	}
 }
 
 func assertRecoveryPackageCount(t *testing.T, svc *service, count int) {

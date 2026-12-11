@@ -4,7 +4,6 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -123,17 +122,17 @@ fn write_instance_state(
 }
 
 fn start_instance_state_refresh(endpoint: ControlEndpoint, desktop_identifier: String) {
-    let _ = thread::Builder::new()
-        .name("fw-folders-single-instance-state".to_string())
-        .spawn(move || loop {
-            thread::sleep(Duration::from_millis(STATE_REFRESH_INTERVAL_MS));
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(STATE_REFRESH_INTERVAL_MS)).await;
             if STOP_INSTANCE_STATE_REFRESH.load(Ordering::Acquire) {
                 break;
             }
             if let Err(error) = write_instance_state(&endpoint, &desktop_identifier) {
                 eprintln!("[folders] 刷新单实例状态失败: {error}");
             }
-        });
+        }
+    });
 }
 
 fn remove_instance_state(desktop_identifier: &str) {

@@ -544,7 +544,7 @@ func newService() (*service, error) {
 }
 
 func handleConnection(conn *websocket.Conn, svc *service) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	writer := &connectionWriter{conn: conn}
 	requests := newActiveRequestRegistry()
 	defer requests.cancelAll()
@@ -599,29 +599,48 @@ func (svc *service) dispatchSafe(ctx context.Context, method string, params json
 
 func (svc *service) dispatch(ctx context.Context, method string, params json.RawMessage, progress requestProgress) (any, error) {
 	if method == "collections.web-icons.discover" {
-		var payload webIconDiscoveryPayload
-		if err := json.Unmarshal(params, &payload); err != nil {
-			return nil, fmt.Errorf("invalid web icon discovery payload: %w", err)
-		}
-		return discoverWebIconsWithProgress(ctx, payload.URL, func(candidate webIconCandidate) (webIconCandidate, error) {
-			asset, err := svc.importWebIconCandidate(candidate)
-			if err != nil {
-				return webIconCandidate{}, err
-			}
-			candidate.AssetID = asset.ID
-			candidate.DataURL = ""
-			if progress != nil {
-				if err := progress("candidate", candidate); err != nil {
-					return webIconCandidate{}, err
-				}
-			}
-			return candidate, nil
-		})
+		return svc.dispatchWebIconDiscovery(ctx, params, progress)
 	}
 
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 
+	switch {
+	case strings.HasPrefix(method, "collections.items."):
+		return svc.dispatchItemMethod(method, params)
+	case strings.HasPrefix(method, "collections.container"):
+		return svc.dispatchContainerMethod(method, params)
+	case strings.HasPrefix(method, "collections.groups."):
+		return svc.dispatchGroupMethod(method, params)
+	case strings.HasPrefix(method, "collections.desktop."):
+		return svc.dispatchDesktopMethod(method, params)
+	default:
+		return svc.dispatchWorkspaceMethod(method, params)
+	}
+}
+
+func (svc *service) dispatchWebIconDiscovery(ctx context.Context, params json.RawMessage, progress requestProgress) (any, error) {
+	var payload webIconDiscoveryPayload
+	if err := json.Unmarshal(params, &payload); err != nil {
+		return nil, fmt.Errorf("invalid web icon discovery payload: %w", err)
+	}
+	return discoverWebIconsWithProgress(ctx, payload.URL, func(candidate webIconCandidate) (webIconCandidate, error) {
+		asset, err := svc.importWebIconCandidate(candidate)
+		if err != nil {
+			return webIconCandidate{}, err
+		}
+		candidate.AssetID = asset.ID
+		candidate.DataURL = ""
+		if progress != nil {
+			if err := progress("candidate", candidate); err != nil {
+				return webIconCandidate{}, err
+			}
+		}
+		return candidate, nil
+	})
+}
+
+func (svc *service) dispatchWorkspaceMethod(method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "collections.health":
 		return svc.health(), nil
@@ -657,8 +676,6 @@ func (svc *service) dispatch(ctx context.Context, method string, params json.Raw
 			return nil, fmt.Errorf("invalid category order payload: %w", err)
 		}
 		return svc.saveCategoryOrder(payload.CategoryOrder)
-	case "collections.desktop.wallpaper.deck":
-		return svc.readDesktopWallpaperDeck()
 	case "collections.assets.import":
 		var payload struct {
 			Kind       string `json:"kind"`
@@ -669,6 +686,19 @@ func (svc *service) dispatch(ctx context.Context, method string, params json.Raw
 			return nil, fmt.Errorf("invalid asset import payload: %w", err)
 		}
 		return svc.importAsset(payload.Kind, payload.SourcePath, payload.DataURL)
+	case "collections.icon.save":
+		var payload itemIconPayload
+		if err := json.Unmarshal(params, &payload); err != nil {
+			return nil, fmt.Errorf("invalid icon payload: %w", err)
+		}
+		return svc.saveCollectionItemIcon(payload.CategoryID, payload.ID, payload.Icon)
+	default:
+		return nil, fmt.Errorf("unknown method: %s", method)
+	}
+}
+
+func (svc *service) dispatchItemMethod(method string, params json.RawMessage) (any, error) {
+	switch method {
 	case "collections.items.add":
 		var payload itemPayload
 		if err := json.Unmarshal(params, &payload); err != nil {
@@ -715,6 +745,13 @@ func (svc *service) dispatch(ctx context.Context, method string, params json.Raw
 			return nil, fmt.Errorf("invalid item container payload: %w", err)
 		}
 		return svc.saveCollectionItemContainer(payload.CategoryID, payload.IDs, payload.ContainerID)
+	default:
+		return nil, fmt.Errorf("unknown method: %s", method)
+	}
+}
+
+func (svc *service) dispatchContainerMethod(method string, params json.RawMessage) (any, error) {
+	switch method {
 	case "collections.containers.add":
 		var payload containerPayload
 		if err := json.Unmarshal(params, &payload); err != nil {
@@ -751,12 +788,15 @@ func (svc *service) dispatch(ctx context.Context, method string, params json.Raw
 			return nil, fmt.Errorf("invalid container extraction payload: %w", err)
 		}
 		return svc.extractCollectionContainerItemToDesktop(payload)
-	case "collections.icon.save":
-		var payload itemIconPayload
-		if err := json.Unmarshal(params, &payload); err != nil {
-			return nil, fmt.Errorf("invalid icon payload: %w", err)
-		}
-		return svc.saveCollectionItemIcon(payload.CategoryID, payload.ID, payload.Icon)
+	default:
+		return nil, fmt.Errorf("unknown method: %s", method)
+	}
+}
+
+func (svc *service) dispatchDesktopMethod(method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "collections.desktop.wallpaper.deck":
+		return svc.readDesktopWallpaperDeck()
 	case "collections.desktop.layout.save":
 		var payload categoryDesktopLayoutSavePayload
 		if err := json.Unmarshal(params, &payload); err != nil {
@@ -781,6 +821,13 @@ func (svc *service) dispatch(ctx context.Context, method string, params json.Raw
 			return svc.saveAllViewDesktopIconLayout(payload.IconLayout)
 		}
 		return svc.saveCollectionDesktopIconLayout(payload.CategoryID, payload.IconLayout)
+	default:
+		return nil, fmt.Errorf("unknown method: %s", method)
+	}
+}
+
+func (svc *service) dispatchGroupMethod(method string, params json.RawMessage) (any, error) {
+	switch method {
 	case "collections.groups.add":
 		var payload groupPayload
 		if err := json.Unmarshal(params, &payload); err != nil {
@@ -2198,74 +2245,78 @@ func (svc *service) saveCollectionGroupOrder(categoryID string, rawOrder []strin
 
 func (svc *service) removeCollectionGroup(categoryID string, id string) (categoryWorkspaceView, error) {
 	return svc.updateWorkspace(categoryID, func(workspace *categoryWorkspace) error {
-		id = safeID(id, 32)
-		if id == "" {
-			return errors.New("group id is required")
-		}
-		nextGroups := make([]collectionGroup, 0, len(workspace.Groups))
-		removed := false
-		for _, group := range workspace.Groups {
-			if group.ID == id {
-				removed = true
-				continue
-			}
-			nextGroups = append(nextGroups, group)
-		}
-		if !removed {
-			return fmt.Errorf("group not found: %s", id)
-		}
-		targetGroupID := ""
-		if len(nextGroups) > 0 {
-			targetGroupID = nextGroups[0].ID
-		}
-		removedObjectCount := 0
-		for _, item := range workspace.Items {
-			if item.GroupID == id {
-				removedObjectCount++
-			}
-		}
-		for _, container := range workspace.Containers {
-			if container.GroupID == id {
-				removedObjectCount++
-			}
-		}
-		if targetGroupID == "" && removedObjectCount > 0 {
-			return errors.New("cannot remove the last non-empty group")
-		}
-		doc := workspaceDoc(*workspace)
-		nextOrder := nextPageOrder(doc, targetGroupID)
-		now := time.Now().UnixMilli()
-		nowString := nowText()
-		for i := range workspace.Items {
-			if workspace.Items[i].GroupID == id {
-				workspace.Items[i].GroupID = targetGroupID
-				workspace.Items[i].PageOrder = nextOrder
-				workspace.Items[i].ContainerID = ""
-				workspace.Items[i].ContainerLayout = nil
-				workspace.Items[i].Layout = nil
-				workspace.Items[i].UpdatedAtMS = now
-				workspace.Items[i].UpdatedAt = nowString
-				nextOrder++
-			}
-		}
-		for i := range workspace.Containers {
-			if workspace.Containers[i].GroupID == id {
-				workspace.Containers[i].GroupID = targetGroupID
-				workspace.Containers[i].PageOrder = nextOrder
-				workspace.Containers[i].Layout = nil
-				workspace.Containers[i].UpdatedAtMS = now
-				workspace.Containers[i].UpdatedAt = nowString
-				nextOrder++
-			}
-		}
-		workspace.Groups = nextGroups
-		nextDoc := workspaceDoc(*workspace)
-		if targetGroupID != "" {
-			renumberPageOrder(&nextDoc, targetGroupID)
-		}
-		applyWorkspaceDoc(workspace, nextDoc)
-		return nil
+		return removeGroupFromWorkspace(workspace, id)
 	})
+}
+
+func removeGroupFromWorkspace(workspace *categoryWorkspace, rawID string) error {
+	id := safeID(rawID, 32)
+	if id == "" {
+		return errors.New("group id is required")
+	}
+	nextGroups := make([]collectionGroup, 0, len(workspace.Groups))
+	removed := false
+	for _, group := range workspace.Groups {
+		if group.ID == id {
+			removed = true
+			continue
+		}
+		nextGroups = append(nextGroups, group)
+	}
+	if !removed {
+		return fmt.Errorf("group not found: %s", id)
+	}
+	targetGroupID := ""
+	if len(nextGroups) > 0 {
+		targetGroupID = nextGroups[0].ID
+	}
+	removedObjectCount := 0
+	for _, item := range workspace.Items {
+		if item.GroupID == id {
+			removedObjectCount++
+		}
+	}
+	for _, container := range workspace.Containers {
+		if container.GroupID == id {
+			removedObjectCount++
+		}
+	}
+	if targetGroupID == "" && removedObjectCount > 0 {
+		return errors.New("cannot remove the last non-empty group")
+	}
+	doc := workspaceDoc(*workspace)
+	nextOrder := nextPageOrder(doc, targetGroupID)
+	now := time.Now().UnixMilli()
+	nowString := nowText()
+	for i := range workspace.Items {
+		if workspace.Items[i].GroupID == id {
+			workspace.Items[i].GroupID = targetGroupID
+			workspace.Items[i].PageOrder = nextOrder
+			workspace.Items[i].ContainerID = ""
+			workspace.Items[i].ContainerLayout = nil
+			workspace.Items[i].Layout = nil
+			workspace.Items[i].UpdatedAtMS = now
+			workspace.Items[i].UpdatedAt = nowString
+			nextOrder++
+		}
+	}
+	for i := range workspace.Containers {
+		if workspace.Containers[i].GroupID == id {
+			workspace.Containers[i].GroupID = targetGroupID
+			workspace.Containers[i].PageOrder = nextOrder
+			workspace.Containers[i].Layout = nil
+			workspace.Containers[i].UpdatedAtMS = now
+			workspace.Containers[i].UpdatedAt = nowString
+			nextOrder++
+		}
+	}
+	workspace.Groups = nextGroups
+	nextDoc := workspaceDoc(*workspace)
+	if targetGroupID != "" {
+		renumberPageOrder(&nextDoc, targetGroupID)
+	}
+	applyWorkspaceDoc(workspace, nextDoc)
+	return nil
 }
 
 func (svc *service) importAsset(kind string, sourcePath string, dataURL string) (desktopAsset, error) {
@@ -2549,7 +2600,7 @@ func decodeAllCategoryView(input allCategoryViewInput) (allCategoryView, error) 
 	}
 	items := make([]allViewItemReference, 0, len(*input.Items))
 	for _, raw := range *input.Items {
-		items = append(items, allViewItemReference{CategoryID: raw.CategoryID, ItemID: raw.ItemID, PageOrder: raw.PageOrder, Layout: raw.Layout})
+		items = append(items, allViewItemReference(raw))
 	}
 	return allCategoryView{Items: items, Desktop: desktop}, nil
 }
@@ -3433,19 +3484,11 @@ func isSafeAssetID(assetID string) bool {
 		return false
 	}
 	for _, ch := range name {
-		if !((ch >= 'a' && ch <= 'f') || (ch >= '0' && ch <= '9')) {
+		if (ch < 'a' || ch > 'f') && (ch < '0' || ch > '9') {
 			return false
 		}
 	}
 	return true
-}
-
-func openPath(path string) error {
-	command, err := openCommandForPath(path, runtime.GOOS, false)
-	if err != nil {
-		return err
-	}
-	return command.start()
 }
 
 type systemOpenCommand struct {
@@ -3581,16 +3624,6 @@ func safeID(value string, max int) string {
 func generatedSafeID(prefix string, max int) string {
 	id := fmt.Sprintf("%s-%d", safeID(prefix, 16), time.Now().UnixNano())
 	return trimMax(id, max)
-}
-
-func clampFloat(value float64, min float64, max float64) float64 {
-	if value < min {
-		return min
-	}
-	if value > max {
-		return max
-	}
-	return value
 }
 
 func roundFloat(value float64, precision int) float64 {

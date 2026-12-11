@@ -63,7 +63,7 @@ import { SortHandleButton, SortModeButton } from './sortable/SortControls'
 import { SortableItem, SortableRoot, SortableSection, moveSortableId } from './sortable/SortableDnd'
 import { resolveContainerDropSurface } from './containerDropResolution'
 import type { ContainerExtractDragState } from './containerExtractDragState'
-import { applyContainerItemDesktopExtractionView, extractedItemIdForContainerView, isContainerSoftClosedForExtractDrag, resolveContainerExtractDragMode, resolveContainerExtractNextDragMode } from './containerExtractDragState'
+import { applyContainerItemDesktopExtractionView, extractedItemIdForContainerView, isContainerSoftClosedForExtractDrag, resolveContainerExtractNextDragMode } from './containerExtractDragState'
 import type { DesktopDragState } from './desktopDragState'
 import { wallpaperDeckFromWorkspace, wallpaperDeckWithWorkspace } from './desktopWallpaperDeck'
 import { createDesktopWallpaperPreset, upsertDesktopWallpaperPresetView } from './desktopWallpaperPresets'
@@ -981,7 +981,7 @@ export function App() {
     }
   }
 
-  function handleContainerItemDragEnd(event: ContainerItemDragEvent, patches: ContainerGridPlacement[]) {
+  function handleContainerItemDragEnd(event: ContainerItemDragEvent) {
     const drag = containerExtractDragRef.current
     if (!drag || !containerView || drag.item.id !== event.item.id) {
       setContainerExtractDragState(null)

@@ -137,7 +137,7 @@ func fetchWebResource(ctx context.Context, client *http.Client, rawURL string, m
 	if err != nil {
 		return nil, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, nil, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
 	}
@@ -432,22 +432,31 @@ func bestSrcSetURL(srcset string) string {
 		}
 		score := 1.0
 		if len(fields) > 1 {
-			descriptor := strings.TrimSpace(fields[1])
-			if strings.HasSuffix(descriptor, "w") {
-				if width, err := strconv.ParseFloat(strings.TrimSuffix(descriptor, "w"), 64); err == nil {
-					score = width
-				}
-			} else if strings.HasSuffix(descriptor, "x") {
-				if density, err := strconv.ParseFloat(strings.TrimSuffix(descriptor, "x"), 64); err == nil {
-					score = density * 1000
-				}
-			}
+			score = srcsetDescriptorScore(fields[1])
 		}
 		if fields[0] != "" && score >= best.score {
 			best = srcsetCandidate{url: fields[0], score: score}
 		}
 	}
 	return best.url
+}
+
+func srcsetDescriptorScore(rawDescriptor string) float64 {
+	descriptor := strings.TrimSpace(rawDescriptor)
+	if strings.HasSuffix(descriptor, "w") {
+		width, err := strconv.ParseFloat(strings.TrimSuffix(descriptor, "w"), 64)
+		if err == nil {
+			return width
+		}
+		return 1.0
+	}
+	if strings.HasSuffix(descriptor, "x") {
+		density, err := strconv.ParseFloat(strings.TrimSuffix(descriptor, "x"), 64)
+		if err == nil {
+			return density * 1000
+		}
+	}
+	return 1.0
 }
 
 func discoverWebManifestIconRefs(ctx context.Context, client *http.Client, manifestURL string, order int) ([]webIconRef, []string) {
@@ -642,7 +651,7 @@ func fetchWebIconPayload(ctx context.Context, client *http.Client, rawURL string
 	if err != nil {
 		return nil, "", "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, "", "", fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
 	}
@@ -993,9 +1002,7 @@ func parseHTMLAttrs(input string) map[string]string {
 	attrs := map[string]string{}
 	index := 0
 	for index < len(input) {
-		for index < len(input) && isHTMLSpace(input[index]) {
-			index++
-		}
+		index = skipHTMLSpaces(input, index)
 		if index >= len(input) {
 			break
 		}
@@ -1004,39 +1011,49 @@ func parseHTMLAttrs(input string) map[string]string {
 			index++
 		}
 		name := strings.ToLower(strings.TrimSpace(input[nameStart:index]))
-		for index < len(input) && isHTMLSpace(input[index]) {
-			index++
-		}
+		index = skipHTMLSpaces(input, index)
 		value := ""
 		if index < len(input) && input[index] == '=' {
 			index++
-			for index < len(input) && isHTMLSpace(input[index]) {
-				index++
-			}
-			if index < len(input) && (input[index] == '\'' || input[index] == '"') {
-				quote := input[index]
-				index++
-				valueStart := index
-				for index < len(input) && input[index] != quote {
-					index++
-				}
-				value = input[valueStart:index]
-				if index < len(input) {
-					index++
-				}
-			} else {
-				valueStart := index
-				for index < len(input) && !isHTMLSpace(input[index]) {
-					index++
-				}
-				value = input[valueStart:index]
-			}
+			index = skipHTMLSpaces(input, index)
+			value, index = parseHTMLAttrValue(input, index)
 		}
 		if name != "" {
 			attrs[name] = htmlUnescape(strings.TrimSpace(value))
 		}
 	}
 	return attrs
+}
+
+func skipHTMLSpaces(input string, index int) int {
+	for index < len(input) && isHTMLSpace(input[index]) {
+		index++
+	}
+	return index
+}
+
+func parseHTMLAttrValue(input string, index int) (string, int) {
+	if index >= len(input) {
+		return "", index
+	}
+	if input[index] == '\'' || input[index] == '"' {
+		quote := input[index]
+		index++
+		valueStart := index
+		for index < len(input) && input[index] != quote {
+			index++
+		}
+		value := input[valueStart:index]
+		if index < len(input) {
+			index++
+		}
+		return value, index
+	}
+	valueStart := index
+	for index < len(input) && !isHTMLSpace(input[index]) {
+		index++
+	}
+	return input[valueStart:index], index
 }
 
 func isHTMLSpace(ch byte) bool {

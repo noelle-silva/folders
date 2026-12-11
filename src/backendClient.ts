@@ -88,7 +88,7 @@ class FoldersDirectClient implements DirectClient {
     if (!active || active.readyState !== WebSocket.OPEN) throw new Error('后台未连接')
     const id = `folders-${Date.now()}-${++this.seq}`
     return new Promise<T>((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | null = null
+      let timer: number | null = null
       const clearTimer = () => { if (timer) window.clearTimeout(timer) }
       const resetTimer = () => {
         clearTimer()
