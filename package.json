@@ -29,7 +29,12 @@
     "dev": "vite",
     "tauri": "node scripts/tauri.mjs",
     "tauri:dev": "node scripts/tauri-dev.mjs",
-    "test": "node --test \"scripts/tests/**/*.test.mjs\""
+    "test:build": "node --test \"scripts/tests/**/*.test.mjs\"",
+    "test:unit": "vitest run",
+    "test:layout-all": "pnpm run test:item-creation-target && pnpm run test:groups && pnpm run test:group-selection && pnpm run test:group-shortcut-navigation && pnpm run test:clipboard-text-target && pnpm run test:layout && pnpm run test:wallpaper && pnpm run test:desktop-drag",
+    "test": "pnpm run test:build && pnpm run test:unit",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -45,11 +50,17 @@
     "react-dom": "^18.2.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@tauri-apps/cli": "~2.13.0",
+    "@types/node": "^25.6.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "@vitejs/plugin-react": "^4.2.0",
+    "esbuild": "^0.21.5",
+    "eslint": "^9.39.5",
     "typescript": "^5.3.0",
-    "vite": "^5.0.0"
+    "typescript-eslint": "^8.75.0",
+    "vite": "^5.0.0",
+    "vitest": "^3.2.7"
   }
 }
